@@ -11,7 +11,7 @@ LYZ Music 的 GitHub Releases 发布仓库。源码托管在阿里云 Codeup，�
    - `ANDROID_KEY_ALIAS`：签名别名。
 
    Android 发布**已签名 APK**，可直接安装；签名材料只从 Secrets 注入，不写入仓库。
-2. 先确认 Codeup 源码仓的版本号已更新（`src-tauri/tauri.conf.json`、`package.json`、`src-tauri/Cargo.toml`、`src/App.vue`）并推送，再在**本 GitHub 仓库**打 tag 并推送触发流水线，例如 `git tag v0.2.1 && git push origin v0.2.1`；也可以在 Actions 页面手动运行 `Release Windows, Ubuntu, macOS` 并填写 tag 与更新说明。注意：tag 要推到 GitHub 仓库，推到 Codeup 不会触发本流水线。
+2. 先确认 Codeup 源码仓的版本号已更新（`src-tauri/tauri.conf.json`、`package.json`、`src-tauri/Cargo.toml`、`src/App.vue`）并推送，再在**本 GitHub 仓库**打 tag 并推送触发流水线，例如 `git tag v0.2.2 && git push origin v0.2.2`；也可以在 Actions 页面手动运行 `Release Windows, Ubuntu, macOS` 并填写 tag 与更新说明。注意：tag 要推到 GitHub 仓库，推到 Codeup 不会触发本流水线。
 3. 流水线会用 `CODEUP_TOKEN` 把源码克隆到 `demo/`，安装依赖后构建：
    - Windows：`*_x64-setup.exe`（NSIS）
    - Linux：`*.AppImage`
