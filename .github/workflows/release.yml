@@ -187,8 +187,27 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
+          # 前置校验：Secret 缺失时立刻给出明确原因，避免等到 Build APK 才报晦涩的签名错误。
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::缺少 Secrets ANDROID_KEYSTORE_BASE64，无法签名 APK。请在仓库 Settings → Secrets and variables → Actions 中配置。"
+            exit 1
+          fi
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ]; then
+            echo "::error::缺少 Secrets ANDROID_KEYSTORE_PASSWORD 或 ANDROID_KEY_ALIAS，无法签名 APK。"
+            exit 1
+          fi
           mkdir -p src-tauri/gen/android/keystore
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > src-tauri/gen/android/keystore/lyzmusic.jks
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > src-tauri/gen/android/keystore/lyzmusic.jks
+          # 校验 keystore 是合法 JKS/PKCS12，而不是空文件或错误解码结果。
+          if [ ! -s src-tauri/gen/android/keystore/lyzmusic.jks ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 解码后为空，请检查 Secret 内容是否为 keystore 文件的 base64 文本。"
+            exit 1
+          fi
+          if ! keytool -list -keystore src-tauri/gen/android/keystore/lyzmusic.jks \
+                -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::keystore 校验失败：密码错误、Secret 内容不是有效 base64，或不是 JKS/PKCS12 文件。"
+            exit 1
+          fi
           printf 'storeFile=../keystore/lyzmusic.jks\npassword=%s\nkeyAlias=%s\n' \
             "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" \
             > src-tauri/gen/android/keystore.properties
