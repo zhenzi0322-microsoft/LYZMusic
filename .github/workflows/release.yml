@@ -132,7 +132,7 @@ jobs:
           includeUpdaterJson: false
           args: ${{ matrix.args }}
 
-  # 安卓未签名 APK 与桌面安装包发布到同一个 Release。
+  # 安卓签名 APK 与桌面安装包发布到同一个 Release。
   # 不依赖 release_main：便于桌面产物已发布时单独重跑本任务补传 APK；
   # Upload 步骤会等待 Release 出现后再上传，避免首次运行时的竞态。
   release_android:
@@ -182,8 +182,37 @@ jobs:
         working-directory: demo
         run: npm install
 
-      # 按需求发布未签名 APK：不创建 keystore.properties，Gradle 会自动跳过签名配置。
-      # 源码仓的 app/build.gradle.kts 已在缺少签名材料时产出未签名包，无需任何签名 Secrets。
+      # 发布可安装的签名 APK：签名材料由仓库 Secrets 注入，不写入仓库。
+      # CI 使用 JDK 17 keytool 校验 keystore，避免无效 Base64 导致晦涩的签名错误。
+      - name: Prepare Android signing
+        working-directory: demo
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::缺少 Secrets ANDROID_KEYSTORE_BASE64。"
+            exit 1
+          fi
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ]; then
+            echo "::error::缺少 Secrets ANDROID_KEYSTORE_PASSWORD 或 ANDROID_KEY_ALIAS。"
+            exit 1
+          fi
+          mkdir -p src-tauri/gen/android/keystore
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > src-tauri/gen/android/keystore/lyzmusic.jks
+          if [ ! -s src-tauri/gen/android/keystore/lyzmusic.jks ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 解码后为空。"
+            exit 1
+          fi
+          if ! keytool -list -keystore src-tauri/gen/android/keystore/lyzmusic.jks \
+                -storepass "$ANDROID_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            echo "::error::keystore 校验失败：Base64 内容错误、密码错误，或文件不是 JKS/PKCS12。"
+            exit 1
+          fi
+          printf 'storeFile=../keystore/lyzmusic.jks\npassword=%s\nkeyAlias=%s\n' \
+            "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" \
+            > src-tauri/gen/android/keystore.properties
 
       - name: Build APK
         working-directory: demo
@@ -201,7 +230,7 @@ jobs:
             sleep 10
           done
           gh release view "$TAG_NAME"
-          # 未签名 release 包文件名因 AGP 版本而异（...-unsigned.apk 或 ... .apk），统一查找并重命名上传。
+          # release 包文件名因 AGP 版本而异，统一查找并以固定名称上传。
           APK_SRC=""
           for f in demo/src-tauri/gen/android/app/build/outputs/apk/universal/release/*.apk; do
             [ -e "$f" ] || continue
@@ -212,6 +241,6 @@ jobs:
             echo "::error::未找到构建出的 APK，请检查 Build APK 步骤日志。"
             exit 1
           fi
-          echo "Uploading unsigned APK from: $APK_SRC"
-          cp "$APK_SRC" LYZMusic-arm64-unsigned.apk
-          gh release upload "$TAG_NAME" LYZMusic-arm64-unsigned.apk --clobber
+          echo "Uploading signed APK from: $APK_SRC"
+          cp "$APK_SRC" LYZMusic-arm64.apk
+          gh release upload "$TAG_NAME" LYZMusic-arm64.apk --clobber
