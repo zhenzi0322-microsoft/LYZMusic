@@ -159,7 +159,9 @@ jobs:
         shell: bash
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-          yes | sdkmanager --licenses > /dev/null
+          # 不用 `yes | ...`（pipefail 下 yes 被 SIGPIPE 中断会让整步失败）：
+          # printf 生成固定量确认输入，管道两端都能正常退出。
+          printf 'y\n%.0s' {1..200} | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;26.1.10909125"
 
       - uses: actions/setup-node@v6
