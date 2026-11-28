@@ -1,0 +1,133 @@
+name: Release Windows, Ubuntu, macOS
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag to create or update; leave empty when triggered by a tag push'
+        required: false
+        default: ''
+        type: string
+      release_body:
+        description: 'Release notes for this build; overrides docs/RELEASE_NOTES.md when provided'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release_main:
+    strategy:
+      # 单个平台失败不应取消其他平台的发布。
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: --bundles nsis
+            label: Windows
+          - os: ubuntu-22.04
+            args: --bundles appimage
+            label: Linux
+          - os: macos-15
+            args: --target aarch64-apple-darwin --bundles app,dmg
+            label: macOS aarch64
+          - os: macos-15
+            args: --target x86_64-apple-darwin --bundles app,dmg
+            label: macOS x86_64
+    name: Build ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      # 源码托管在阿里云 Codeup，本仓库只放流水线。
+      # 用 CODEUP_TOKEN 拉取私有仓到 demo/，后续所有步骤都在 demo 下执行。
+      - name: Clone Codeup repo into demo
+        env:
+          CODEUP_TOKEN: ${{ secrets.CODEUP_TOKEN }}
+        shell: pwsh
+        run: |
+          git clone "https://oauth2:${env:CODEUP_TOKEN}@codeup.aliyun.com/zheniz0322/Rust/tauri/LYZMusic.git" demo
+
+      # Tauri v2 在 Linux 上编译 WebView 需要 webkit2gtk 4.1，
+      # 打 AppImage 需要 patchelf。包清单来自 v2.tauri.app/start/prerequisites。
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add macOS cross targets
+        if: startsWith(matrix.os, 'macos')
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Install frontend dependencies
+        working-directory: demo
+        run: npm install
+
+      # Release 正文优先级：手动输入的 release_body >
+      # Codeup 源码仓 docs/RELEASE_NOTES.md 中对应 tag 的 "## vX.Y.Z" 小节 > 回退为应用名和 tag。
+      - name: Collect release notes
+        id: notes
+        shell: pwsh
+        env:
+          MANUAL_BODY: ${{ inputs.release_body }}
+          TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
+        run: |
+          $f = 'demo/docs/RELEASE_NOTES.md'
+          $tag = $env:TAG_NAME
+          $body = $null
+          if ($env:MANUAL_BODY) {
+            $body = $env:MANUAL_BODY.Trim()
+          } elseif (Test-Path $f) {
+            $inSection = $false
+            $acc = @()
+            foreach ($l in (Get-Content $f)) {
+              if ($l -match ("^##\s+" + [regex]::Escape($tag) + "\s*$")) { $inSection = $true; continue }
+              if ($inSection -and $l -match '^##\s') { break }
+              if ($inSection) { $acc += $l }
+            }
+            $body = ($acc -join "`n").Trim()
+          }
+          if (-not $body) { $body = "LYZ Music $tag" }
+          "body<<__NOTES_EOF__" >> $env:GITHUB_OUTPUT
+          $body >> $env:GITHUB_OUTPUT
+          "__NOTES_EOF__" >> $env:GITHUB_OUTPUT
+
+      # tauri-action 会在 projectPath 下执行 beforeBuildCommand(npm run build)，
+      # 打包后把安装包上传到 tagName 对应的 GitHub Release。
+      # projectPath 必须指向 demo：本工作流没有 actions/checkout，源码不在仓库根目录。
+      # includeUpdaterJson 为 false：桌面端用自研模块直连 GitHub Releases API，
+      # 按 *_x64-setup.exe 匹配安装包，不消费 Tauri 内置 updater 的 latest.json。
+      # args 用 --bundles 覆盖 tauri.conf.json 的 bundle.targets="all"，避免跨平台打错目标。
+      - name: Build and Publish
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          projectPath: demo
+          tagName: ${{ inputs.tag_name || github.ref_name }}
+          releaseName: "LYZ Music ${{ inputs.tag_name || github.ref_name }}"
+          releaseBody: ${{ steps.notes.outputs.body }}
+          includeUpdaterJson: false
+          args: ${{ matrix.args }}
