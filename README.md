@@ -4,13 +4,18 @@ LYZ Music 的 GitHub Releases 发布仓库。源码托管在阿里云 Codeup，�
 
 ## 发布流程
 
-1. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中新增 `CODEUP_TOKEN`，填入具备 Codeup 源码仓只读权限的个人访问令牌。
+1. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中新增以下 Secrets：
+   - `CODEUP_TOKEN`：具备 Codeup 源码仓只读权限的个人访问令牌；
+   - `ANDROID_KEYSTORE_BASE64`：发布签名 keystore 的 Base64 内容（例如 `base64 -w 0 lyzmusic.jks`）；
+   - `ANDROID_KEYSTORE_PASSWORD`：keystore 密码；
+   - `ANDROID_KEY_ALIAS`：签名别名。
 2. 在 Codeup 源码仓打 tag 并推送，例如 `git tag v0.2.0 && git push origin v0.2.0`；也可以在 Actions 页面手动运行 `Release Windows, Ubuntu, macOS` 并填写 tag。
 3. 流水线会用 `CODEUP_TOKEN` 把源码克隆到 `demo/`，安装依赖后构建：
    - Windows：`*_x64-setup.exe`（NSIS）
    - Linux：`*.AppImage`
    - macOS：`*.app` 与 `*.dmg`（aarch64 / x86_64）
-4. 安装包会自动上传到同一次 Release，桌面端内置「检查更新」会读取其中的 `*_x64-setup.exe`。
+   - Android：`app-universal-release.apk`（arm64，已签名）
+4. 所有安装包会自动上传到同一次 Release；桌面端内置「检查更新」会读取其中的 `*_x64-setup.exe`。
 
 ## 更新说明
 
@@ -25,4 +30,4 @@ Release 正文按以下优先级生成：
 ## 说明
 
 - 桌面端使用自研更新模块直连 GitHub Releases API，因此流水线关闭了 Tauri 内置 updater 的 `latest.json` 生成。
-- Android APK 暂未纳入本流水线：发布签名所需的 keystore 不入库，需要单独配置密钥后可扩展。
+- Android 任务依赖桌面任务，待 Release 创建后再上传 APK；签名材料只从 Secrets 注入，不写入仓库。

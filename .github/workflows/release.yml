@@ -131,3 +131,72 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           includeUpdaterJson: false
           args: ${{ matrix.args }}
+
+  # 安卓 APK 与桌面安装包发布到同一个 Release。
+  # 依赖 release_main：等桌面构建成功、Release 已创建后再上传，避免竞态。
+  release_android:
+    name: Build Android APK
+    needs: release_main
+    runs-on: ubuntu-22.04
+    env:
+      TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
+    steps:
+      - name: Clone Codeup repo into demo
+        env:
+          CODEUP_TOKEN: ${{ secrets.CODEUP_TOKEN }}
+        run: |
+          git clone "https://oauth2:${CODEUP_TOKEN}@codeup.aliyun.com/zheniz0322/Rust/tauri/LYZMusic.git" demo
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;26.1.10909125"
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Add Android Rust target
+        run: rustup target add aarch64-linux-android
+
+      - name: Install frontend dependencies
+        working-directory: demo
+        run: npm install
+
+      # 发布签名材料不入库，由仓库 Secrets 注入。
+      # keystore.properties 里 storeFile 用相对路径：Gradle 从 app/ 模块目录解析。
+      - name: Prepare Android signing
+        working-directory: demo
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          mkdir -p src-tauri/gen/android/keystore
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > src-tauri/gen/android/keystore/lyzmusic.jks
+          printf 'storeFile=../keystore/lyzmusic.jks\npassword=%s\nkeyAlias=%s\n' \
+            "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" \
+            > src-tauri/gen/android/keystore.properties
+
+      - name: Build APK
+        working-directory: demo
+        run: npx tauri android build --apk --target aarch64
+
+      - name: Upload APK to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG_NAME" \
+            "demo/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk" \
+            --clobber
