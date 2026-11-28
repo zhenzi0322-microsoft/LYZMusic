@@ -140,6 +140,10 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
+      # runner 预置的 NDK_HOME 指向 30.x，与本项目要求的 26.1 不一致。
+      # 显式锁定到已安装的 26.1.10909125，避免 Rust 链接器使用错误的 NDK。
+      NDK_HOME: /usr/local/lib/android/sdk/ndk/26.1.10909125
+      ANDROID_NDK_HOME: /usr/local/lib/android/sdk/ndk/26.1.10909125
     steps:
       - name: Clone Codeup repo into demo
         env:
