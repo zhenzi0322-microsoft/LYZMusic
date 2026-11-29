@@ -16,7 +16,7 @@ LYZ Music 的 GitHub Releases 发布仓库。源码托管在阿里云 Codeup，�
    - Windows：`*_x64-setup.exe`（NSIS）
    - Linux：`*.AppImage`
    - macOS：`*.app` 与 `*.dmg`（aarch64 / x86_64）
-   - Android：`LYZMusic-arm64.apk`（arm64，已签名）
+   - Android：`LYZMusic-arm64.apk`（arm64 + armv7 通用包，已签名；覆盖老机型）
 4. 所有安装包会自动上传到同一次 Release；桌面端内置「检查更新」会读取其中的 `*_x64-setup.exe`。
 
 ## 更新说明
@@ -33,4 +33,5 @@ Release 正文按以下优先级生成：
 
 - 桌面端使用自研更新模块直连 GitHub Releases API，因此流水线关闭了 Tauri 内置 updater 的 `latest.json` 生成。
 - Android 任务独立于桌面任务，上传前会等待 Release 创建，因此可在 Release 已存在时单独重跑 `Build Android APK` 补传 APK。
-- APK 使用与本地 `LYZMusic-arm64.apk` 相同的 keystore 签名，可覆盖安装；流水线会在构建前校验 keystore，Base64 或密码错误会直接失败并给出明确原因。
+- APK 为包含 `arm64-v8a` 与 `armeabi-v7a` 的通用包，使用与本地 `LYZMusic-arm64.apk` 相同的 keystore 签名，可覆盖安装；流水线会在构建前校验 keystore，Base64 或密码错误会直接失败并给出明确原因。
+- 前端构建目标已降级到 ES2015，兼容 Chrome 7x 等旧版系统 WebView；启动时会检测 WebView 版本，过低时弹出原生提示而不是黑屏。

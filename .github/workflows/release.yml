@@ -175,8 +175,9 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Add Android Rust target
-        run: rustup target add aarch64-linux-android
+      - name: Add Android Rust targets
+        # 同时打 arm64 与 armv7，产出通用包以覆盖老机型（如仅支持 32 位 ARM 的设备）。
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi
 
       - name: Install frontend dependencies
         working-directory: demo
@@ -216,7 +217,8 @@ jobs:
 
       - name: Build APK
         working-directory: demo
-        run: npx tauri android build --apk --target aarch64
+        # 不加 --split-per-abi，Gradle 会把两种 ABI 打进同一个 universal APK。
+        run: npx tauri android build --apk --target aarch64 armv7
 
       # 单独重跑本任务时 Release 已存在；首次运行则等待桌面任务创建 Release。
       - name: Upload APK to Release
