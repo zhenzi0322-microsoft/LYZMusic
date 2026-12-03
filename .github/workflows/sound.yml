@@ -123,10 +123,11 @@ jobs:
         working-directory: demo
         run: flutter pub get
 
-      # on_audio_query_android 1.1.0 等老插件未在 build.gradle 声明 namespace，
-      # AGP 9 会直接报错。这里从插件 AndroidManifest.xml 的 package 自动补全，
-      # 只改 CI 缓存中的插件文件，不改应用源码。
-      - name: Patch plugin namespaces for AGP 9
+      # on_audio_query_android 1.1.0 等老插件在 AGP 9 下会报两类错：
+      # 1) build.gradle 没有 namespace；2) Kotlin 插件的 JVM target 与 Java 不一致。
+      # 这里只改 CI 缓存中的插件文件：从 Manifest 补 namespace，并把 Java/Kotlin
+      # target 统一到 17，不改应用源码。
+      - name: Patch legacy plugins for AGP 9
         shell: bash
         run: |
           python3 - <<'PY'
@@ -138,31 +139,43 @@ jobs:
                   text = gradle.read_text(encoding='utf-8', errors='ignore')
                   if 'com.android.library' not in text:
                       continue
-                  if re.search(r'^\s*namespace\s*=', text, re.M):
-                      continue
-                  manifest = gradle.parent / 'src' / 'main' / 'AndroidManifest.xml'
-                  if not manifest.exists():
-                      continue
-                  match = re.search(
-                      r'<manifest[^>]*\bpackage\s*=\s*["\']([^"\']+)["\']',
-                      manifest.read_text(encoding='utf-8', errors='ignore'),
-                  )
-                  if not match:
-                      continue
                   lines = text.splitlines(keepends=True)
-                  for index, line in enumerate(lines):
-                      if re.match(r'^\s*android\s*\{', line):
-                          indent = re.match(r'^(\s*)', line).group(1)
-                          quote = '"' if gradle.name.endswith('.kts') else "'"
-                          lines.insert(
-                              index + 1,
-                              f"{indent}    namespace = {quote}{match.group(1)}{quote}\n",
-                          )
-                          gradle.write_text(''.join(lines), encoding='utf-8')
-                          patched.append(f'{gradle} -> {match.group(1)}')
-                          break
+                  android_index = next(
+                      (i for i, line in enumerate(lines) if re.match(r'^\s*android\s*\{', line)),
+                      None,
+                  )
+                  if android_index is None:
+                      continue
+                  indent = re.match(r'^(\s*)', lines[android_index]).group(1)
+                  inner = indent + '    '
+                  quote = '"' if gradle.name.endswith('.kts') else "'"
+                  additions = []
 
-          print('\n'.join(patched) if patched else 'No plugin namespace patches needed.')
+                  if not re.search(r'^\s*namespace\s*=', text, re.M):
+                      manifest = gradle.parent / 'src' / 'main' / 'AndroidManifest.xml'
+                      if manifest.exists():
+                          match = re.search(
+                              r'<manifest[^>]*\bpackage\s*=\s*["\']([^"\']+)["\']',
+                              manifest.read_text(encoding='utf-8', errors='ignore'),
+                          )
+                          if match:
+                              additions.append(f'{inner}namespace = {quote}{match.group(1)}{quote}\n')
+
+                  if 'kotlin-android' in text and not re.search(r'sourceCompatibility\s*=', text):
+                      additions.append(f'{inner}compileOptions {{\n')
+                      additions.append(f'{inner}    sourceCompatibility JavaVersion.VERSION_17\n')
+                      additions.append(f'{inner}    targetCompatibility JavaVersion.VERSION_17\n')
+                      additions.append(f'{inner}}}\n')
+                      additions.append(f'{inner}kotlinOptions {{\n')
+                      additions.append(f'{inner}    jvmTarget = "17"\n')
+                      additions.append(f'{inner}}}\n')
+
+                  if additions:
+                      lines[android_index + 1:android_index + 1] = additions
+                      gradle.write_text(''.join(lines), encoding='utf-8')
+                      patched.append(f'{gradle} -> {len(additions)} line(s)')
+
+          print('\n'.join(patched) if patched else 'No plugin patches needed.')
           PY
 
       # 项目 build.gradle.kts 的 release 目前用 debug 签名，产物可直接安装。
