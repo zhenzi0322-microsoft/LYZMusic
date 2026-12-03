@@ -69,6 +69,26 @@ jobs:
           echo "Building from Codeup ref: $REF"
           git clone --depth 1 --branch "$REF" "$REPO_URL" demo
 
+      # 工程为国内网络配置了阿里云 Maven 镜像，但该镜像在 GitHub Runner 上
+      # 对 Flutter 引擎产物（io.flutter:x86_64_release 等）返回 502。
+      # CI 改用官方 Google Maven / Maven Central，不动仓库源码。
+      - name: Use official Maven repositories in CI
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib
+
+          for name in ('demo/android/build.gradle.kts', 'demo/android/settings.gradle.kts'):
+              path = pathlib.Path(name)
+              if not path.exists():
+                  continue
+              lines = path.read_text(encoding='utf-8').splitlines(keepends=True)
+              kept = [line for line in lines if 'maven.aliyun.com' not in line]
+              if len(kept) != len(lines):
+                  path.write_text(''.join(kept), encoding='utf-8')
+                  print(f'Removed Aliyun mirrors from {name}')
+          PY
+
       # AGP 9.3.1 要求 JDK 17；Gradle 9.6.1 由项目 wrapper 自带。
       - name: Set up JDK 17
         uses: actions/setup-java@v4
