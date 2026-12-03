@@ -77,7 +77,8 @@ jobs:
           java-version: '17'
 
       # 工程 compileSdk = 37，Flutter 3.50 固定 ndkVersion = 28.2.13676358。
-      # ubuntu-22.04 镜像预装 Android SDK 与 cmdline-tools，直接补装缺失组件。
+      # sdkmanager 的 API 37 包名带小版本号（android-37.0/37.1/...），
+      # 但 Gradle 的 compileSdk = 37 仍按 platforms/android-37 查找，需补一个软链。
       - name: Install Android SDK components
         shell: bash
         run: |
@@ -85,7 +86,24 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           # 不用 `yes | ...`：pipefail 下 yes 被 SIGPIPE 中断会让整步失败。
           printf 'y\n%.0s' {1..200} | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-37" "build-tools;36.0.0" "ndk;28.2.13676358"
+          sdkmanager "build-tools;37.0.0" "build-tools;36.0.0" "ndk;28.2.13676358"
+          PLATFORM_PKG=""
+          for pkg in "platforms;android-37.0" "platforms;android-37.1" "platforms;android-37.2"; do
+            if sdkmanager "$pkg"; then PLATFORM_PKG="$pkg"; break; fi
+          done
+          if [ -z "$PLATFORM_PKG" ]; then
+            echo "::error::未找到可安装的 Android 37 平台包，请检查 sdkmanager --list。"
+            exit 1
+          fi
+          if [ ! -f "$ANDROID_HOME/platforms/android-37/android.jar" ]; then
+            PLATFORM_DIR=$(ls -d "$ANDROID_HOME"/platforms/android-37.* 2>/dev/null | grep -v beta | sort -V | tail -n 1 || true)
+            if [ -z "$PLATFORM_DIR" ]; then
+              echo "::error::$PLATFORM_PKG 安装后未找到 android-37.* 目录。"
+              exit 1
+            fi
+            ln -sfnT "$PLATFORM_DIR" "$ANDROID_HOME/platforms/android-37"
+          fi
+          ls -l "$ANDROID_HOME/platforms/android-37/android.jar"
 
       # pubspec.yaml 要求 Flutter >= 3.38.1 / Dart >= 3.10；
       # 与项目 .metadata 中的 3.50.0 stable 对齐，避免 AGP/Kotlin 版本不匹配。
