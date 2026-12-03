@@ -123,6 +123,48 @@ jobs:
         working-directory: demo
         run: flutter pub get
 
+      # on_audio_query_android 1.1.0 等老插件未在 build.gradle 声明 namespace，
+      # AGP 9 会直接报错。这里从插件 AndroidManifest.xml 的 package 自动补全，
+      # 只改 CI 缓存中的插件文件，不改应用源码。
+      - name: Patch plugin namespaces for AGP 9
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+
+          patched = []
+          for host in (pathlib.Path.home() / '.pub-cache' / 'hosted').glob('*'):
+              for gradle in host.rglob('android/build.gradle*'):
+                  text = gradle.read_text(encoding='utf-8', errors='ignore')
+                  if 'com.android.library' not in text:
+                      continue
+                  if re.search(r'^\s*namespace\s*=', text, re.M):
+                      continue
+                  manifest = gradle.parent / 'src' / 'main' / 'AndroidManifest.xml'
+                  if not manifest.exists():
+                      continue
+                  match = re.search(
+                      r'<manifest[^>]*\bpackage\s*=\s*["\']([^"\']+)["\']',
+                      manifest.read_text(encoding='utf-8', errors='ignore'),
+                  )
+                  if not match:
+                      continue
+                  lines = text.splitlines(keepends=True)
+                  for index, line in enumerate(lines):
+                      if re.match(r'^\s*android\s*\{', line):
+                          indent = re.match(r'^(\s*)', line).group(1)
+                          quote = '"' if gradle.name.endswith('.kts') else "'"
+                          lines.insert(
+                              index + 1,
+                              f"{indent}    namespace = {quote}{match.group(1)}{quote}\n",
+                          )
+                          gradle.write_text(''.join(lines), encoding='utf-8')
+                          patched.append(f'{gradle} -> {match.group(1)}')
+                          break
+
+          print('\n'.join(patched) if patched else 'No plugin namespace patches needed.')
+          PY
+
       # 项目 build.gradle.kts 的 release 目前用 debug 签名，产物可直接安装。
       - name: Build APK
         working-directory: demo
