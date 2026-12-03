@@ -143,10 +143,10 @@ jobs:
         working-directory: demo
         run: flutter pub get
 
-      # on_audio_query_android 1.1.0 等老插件在 AGP 9 下会报两类错：
-      # 1) build.gradle 没有 namespace；2) Kotlin 插件的 JVM target 与 Java 不一致。
-      # 这里只改 CI 缓存中的插件文件：从 Manifest 补 namespace，并把 Java/Kotlin
-      # target 统一到 17，不改应用源码。
+      # on_audio_query_android 1.1.0 等老插件在 AGP 9 下会报三类错：
+      # 1) build.gradle 没有 namespace；2) Kotlin 插件的 JVM target 与 Java 不一致；
+      # 3) compileSdkVersion 33 低于依赖库要求的 34+。
+      # 这里只改 CI 缓存中的插件文件，不改应用源码。
       - name: Patch legacy plugins for AGP 9
         shell: bash
         run: |
@@ -190,10 +190,18 @@ jobs:
                       additions.append(f'{inner}    jvmTarget = "17"\n')
                       additions.append(f'{inner}}}\n')
 
-                  if additions:
+                  sdk_match = re.search(r'\bcompileSdkVersion\s+(\d+)', text)
+                  needs_sdk_bump = bool(sdk_match and int(sdk_match.group(1)) < 37)
+                  if needs_sdk_bump:
+                      lines = [
+                          re.sub(r'\bcompileSdkVersion\s+\d+', 'compileSdkVersion 37', line)
+                          for line in lines
+                      ]
+
+                  if additions or needs_sdk_bump:
                       lines[android_index + 1:android_index + 1] = additions
                       gradle.write_text(''.join(lines), encoding='utf-8')
-                      patched.append(f'{gradle} -> {len(additions)} line(s)')
+                      patched.append(f'{gradle} -> namespace/jvm/sdk={len(additions)}/{needs_sdk_bump}')
 
           print('\n'.join(patched) if patched else 'No plugin patches needed.')
           PY
